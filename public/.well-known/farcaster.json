@@ -15,8 +15,8 @@
   },
   "startale": {
     "screenCompatibility": {
-      "desktop": false
-      // "landscapeOnly": true
+      "desktop": true,
+      "landscapeOnly": true
     }
   }
 }

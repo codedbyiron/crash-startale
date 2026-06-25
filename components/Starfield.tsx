@@ -4,58 +4,28 @@ import { useEffect, useRef } from "react";
 
 export type StarfieldMode = "idle" | "playing" | "win" | "loss";
 
-type StarfieldProps = {
-  /** Target speed/energy, 0..1. Typically driven by the selected multiplier / game state. */
+export interface StarfieldProps {
+  /** 0.0 (idle/slow) to 1.0 (max speed). Drives both star speed and density. */
   intensity: number;
+  /** Biases the color palette toward green (win) or red (loss). */
   mode?: StarfieldMode;
-};
-
-type Star = {
-  x: number;
-  y: number;
-  len: number;
-  speed: number;
-  color: string;
-};
-
-const MIN_STARS = 16;
-const MAX_STARS = 150;
-
-function pickColor(intensity: number, mode: StarfieldMode): string {
-  const roll = Math.random();
-
-  if (mode === "win" && roll < 0.5) return "#4ade80";
-  if (mode === "loss" && roll < 0.5) return "#f87171";
-
-  if (intensity > 0.8 && roll < 0.35) {
-    return ["#4ade80", "#f87171", "#c084fc"][Math.floor(Math.random() * 3)];
-  }
-  if (intensity > 0.6 && roll < 0.18) {
-    return ["#4ade80", "#f87171", "#c084fc"][Math.floor(Math.random() * 3)];
-  }
-
-  return roll < 0.5 ? "#ffffff" : "#debc6e";
 }
 
-function makeStar(w: number, h: number, intensity: number, mode: StarfieldMode): Star {
-  return {
-    x: Math.random() * w,
-    y: Math.random() * h,
-    len: 5 + Math.random() * 12,
-    speed: 1 + Math.random() * 3,
-    color: pickColor(intensity, mode),
-  };
-}
+type Star = { x: number; y: number; z: number; color: number };
+
+const MAX_STARS = 200;
 
 export function Starfield({ intensity, mode = "idle" }: StarfieldProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const starsRef = useRef<Star[]>([]);
-  const currentSpeedRef = useRef(0.05);
-  const targetRef = useRef(intensity);
+  const rafRef = useRef<number>(0);
+  // Read the latest props via refs so the draw loop (mounted once) always
+  // sees up-to-date values without tearing down and restarting every frame.
+  const intensityRef = useRef(intensity);
   const modeRef = useRef(mode);
 
   useEffect(() => {
-    targetRef.current = intensity;
+    intensityRef.current = intensity;
     modeRef.current = mode;
   }, [intensity, mode]);
 
@@ -65,78 +35,107 @@ export function Starfield({ intensity, mode = "idle" }: StarfieldProps) {
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
 
-    let raf = 0;
-    let width = canvas.clientWidth;
-    let height = canvas.clientHeight;
-
     const resize = () => {
-      width = canvas.clientWidth;
-      height = canvas.clientHeight;
-      canvas.width = width * devicePixelRatio;
-      canvas.height = height * devicePixelRatio;
-      ctx.scale(devicePixelRatio, devicePixelRatio);
+      canvas.width = canvas.offsetWidth * window.devicePixelRatio;
+      canvas.height = canvas.offsetHeight * window.devicePixelRatio;
+      ctx.scale(window.devicePixelRatio, window.devicePixelRatio);
     };
     resize();
-    window.addEventListener("resize", resize);
 
-    starsRef.current = Array.from({ length: MIN_STARS }, () =>
-      makeStar(width, height, targetRef.current, modeRef.current),
-    );
+    const ro = new ResizeObserver(resize);
+    ro.observe(canvas);
 
-    const tick = () => {
-      currentSpeedRef.current +=
-        (targetRef.current - currentSpeedRef.current) * 0.04;
-      const speed = currentSpeedRef.current;
+    if (starsRef.current.length === 0) {
+      for (let i = 0; i < MAX_STARS; i++) {
+        starsRef.current.push({
+          x: Math.random() * canvas.offsetWidth,
+          y: Math.random() * canvas.offsetHeight,
+          z: Math.random(),
+          color: Math.random(),
+        });
+      }
+    }
 
-      // Non-linear ramp: crawling at idle, bursts of speed only once the
-      // live multiplier climbs well past the calm range.
-      const speedFactor = 0.05 + Math.pow(speed, 1.8) * 4.2;
+    let lastTime = performance.now();
 
-      // Star count breathes with the overall game state too.
-      const desiredCount = Math.round(MIN_STARS + speed * (MAX_STARS - MIN_STARS));
+    const draw = (now: number) => {
+      const dt = Math.min(now - lastTime, 50) / 1000;
+      lastTime = now;
+      const w = canvas.offsetWidth;
+      const h = canvas.offsetHeight;
+      const intensity = intensityRef.current;
+      const mode = modeRef.current;
+
+      ctx.clearRect(0, 0, w, h);
+
+      const speed = 20 + intensity * 400;
+      const count = Math.min(Math.floor(30 + intensity * 170), MAX_STARS);
       const stars = starsRef.current;
-      while (stars.length < desiredCount) {
-        stars.push(makeStar(width, height, speed, modeRef.current));
-      }
-      if (stars.length > desiredCount) stars.length = desiredCount;
 
-      ctx.fillStyle = "rgba(13, 13, 13, 0.35)";
-      ctx.fillRect(0, 0, width, height);
+      for (let i = 0; i < count; i++) {
+        const s = stars[i];
 
-      for (const star of stars) {
-        const trailLen = star.len * (0.6 + speed * 1.8);
-        const grad = ctx.createLinearGradient(
-          star.x,
-          star.y,
-          star.x + trailLen,
-          star.y,
-        );
-        grad.addColorStop(0, "rgba(0,0,0,0)");
-        grad.addColorStop(1, star.color);
+        s.x -= (s.z * 0.5 + 0.5) * speed * dt;
 
-        ctx.strokeStyle = grad;
-        ctx.lineWidth = 1.5;
-        ctx.beginPath();
-        ctx.moveTo(star.x, star.y);
-        ctx.lineTo(star.x + trailLen, star.y);
-        ctx.stroke();
-
-        star.x -= star.speed * speedFactor;
-
-        if (star.x + trailLen < 0) {
-          star.x = width + Math.random() * 40;
-          star.y = Math.random() * height;
-          star.color = pickColor(speed, modeRef.current);
+        if (s.x < -4) {
+          s.x = w + 4;
+          s.y = Math.random() * h;
+          s.z = Math.random();
+          s.color = Math.random();
         }
+
+        const tailLen = intensity * s.z * 30;
+        const size = 0.5 + s.z * 1.8;
+        const alpha = 0.15 + s.z * 0.5 + intensity * 0.3;
+
+        let r = 255;
+        let g = 255;
+        let b = 255;
+        if (mode === "win") {
+          r = 74;
+          g = 222;
+          b = 128;
+        } else if (mode === "loss") {
+          r = 248;
+          g = 113;
+          b = 113;
+        } else if (intensity > 0.3) {
+          const ci = s.color;
+          if (ci < 0.25) {
+            r = 222; g = 188; b = 110; // gold
+          } else if (ci < 0.45) {
+            r = 140; g = 104; b = 37; // dark gold
+          } else if (ci < 0.55 && intensity > 0.6) {
+            r = 74; g = 222; b = 128; // green
+          } else if (ci < 0.62 && intensity > 0.8) {
+            r = 248; g = 113; b = 113; // red
+          } else if (ci < 0.68 && intensity > 0.9) {
+            r = 147; g = 130; b = 255; // purple
+          }
+        }
+
+        if (tailLen > 1) {
+          const grad = ctx.createLinearGradient(s.x, s.y, s.x + tailLen, s.y);
+          grad.addColorStop(0, `rgba(${r},${g},${b},${alpha})`);
+          grad.addColorStop(1, `rgba(${r},${g},${b},0)`);
+          ctx.fillStyle = grad;
+          ctx.fillRect(s.x, s.y - size / 2, tailLen, size);
+        }
+
+        ctx.beginPath();
+        ctx.arc(s.x, s.y, size, 0, Math.PI * 2);
+        ctx.fillStyle = `rgba(${r},${g},${b},${alpha})`;
+        ctx.fill();
       }
 
-      raf = requestAnimationFrame(tick);
+      rafRef.current = requestAnimationFrame(draw);
     };
-    raf = requestAnimationFrame(tick);
+
+    rafRef.current = requestAnimationFrame(draw);
 
     return () => {
-      cancelAnimationFrame(raf);
-      window.removeEventListener("resize", resize);
+      cancelAnimationFrame(rafRef.current);
+      ro.disconnect();
     };
   }, []);
 
@@ -144,6 +143,7 @@ export function Starfield({ intensity, mode = "idle" }: StarfieldProps) {
     <canvas
       ref={canvasRef}
       className="pointer-events-none absolute inset-0 h-full w-full"
+      style={{ zIndex: 0 }}
     />
   );
 }

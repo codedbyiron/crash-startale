@@ -15,8 +15,10 @@ import {
   usePublicClient,
   useReadContract,
   useWaitForTransactionReceipt,
+  useWatchContractEvent,
   useWriteContract,
 } from "wagmi";
+import { ChevronDown, ChevronUp, CircleDollarSign, Rocket } from "lucide-react";
 
 import {
   addresses,
@@ -36,29 +38,46 @@ type BetResult = {
 type RecentEntry = {
   id: string;
   multiplier: number;
-  win: boolean;
 };
 
 const BET_AMOUNT_PRESETS = ["1", "5", "10", "50", "100"];
 const MULTIPLIER_PRESETS = [1.1, 1.5, 2, 5, 10, 50];
 
-// Preset curve, kept fixed and centered inside the chart viewBox (320x200).
-// Only the surrounding axis labels rescale — the path itself never changes.
-const CURVE_PATH = "M64,168 C140,162 196,112 256,40";
-const CURVE_END = { x: 256, y: 40 };
+// Curve geometry, expressed as fractions of the chart's actual pixel size
+// (measured live) instead of a fixed viewBox — this keeps grid text and dots
+// perfectly round/undistorted no matter how tall or wide the panel is.
+const CURVE_START_X_FRAC = 0.18;
+const CURVE_END_X_FRAC = 0.85;
 
-function Chevron({ className }: { className?: string }) {
-  return (
-    <svg viewBox="0 0 12 12" className={className} fill="none">
-      <path
-        d="M3 4.5l3 3 3-3"
-        stroke="currentColor"
-        strokeWidth="1.4"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
+// Maps a multiplier value to its vertical position on the current axis
+// scale (1x..axisMax), using the same mapping as the gridlines below — this
+// is what makes the curve's resting point actually reflect the real
+// outcome instead of a fixed decorative spot.
+function valueToYFrac(value: number, axisMax: number): number {
+  if (axisMax <= 1) return 0.92;
+  const t = Math.min(1, Math.max(0, (value - 1) / (axisMax - 1)));
+  return 0.92 - t * 0.84;
+}
+
+// 10x and 50x read cleaner without trailing zeros; everything else keeps 2 decimals.
+function formatMultiplier(v: number): string {
+  return v >= 10 ? v.toFixed(0) : v.toFixed(2);
+}
+
+const CHIP_SELECTED = "bg-select-gradient border-transparent text-white";
+const CHIP_UNSELECTED = "border-[var(--border-gold)] bg-[var(--panel-soft)]";
+
+// Every settled bet from every player, used to feed the permanent "Recent" strip.
+function logsToEntries(
+  logs: readonly { transactionHash: Hex | null; logIndex: number; args: unknown }[],
+): RecentEntry[] {
+  return logs.flatMap((log) => {
+    const { outcomes } = (log.args ?? {}) as { outcomes?: readonly bigint[] };
+    return (outcomes ?? []).map((o, i) => ({
+      id: `${log.transactionHash}-${log.logIndex}-${i}`,
+      multiplier: Number(o) / 100,
+    }));
+  });
 }
 
 export default function Home() {
@@ -75,12 +94,88 @@ export default function Home() {
   const [playTxHash, setPlayTxHash] = useState<Hex | undefined>();
   const [betResult, setBetResult] = useState<BetResult | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [recent, setRecent] = useState<RecentEntry[]>([]);
+  const [errorVisible, setErrorVisible] = useState(false);
+  const [recentFeed, setRecentFeed] = useState<RecentEntry[]>([]);
   const [walletMenuOpen, setWalletMenuOpen] = useState(false);
   const [tokenMenuOpen, setTokenMenuOpen] = useState(false);
-  const [axisMax, setAxisMax] = useState(5);
+  const [axisMax, setAxisMax] = useState(2);
   const [tickValue, setTickValue] = useState(1);
   const [showAuthModal, setShowAuthModal] = useState(false);
+
+  // Real pixel size of the chart panel — grid/curve geometry is computed
+  // from this instead of a fixed viewBox, so nothing ever looks stretched.
+  const chartRef = useRef<HTMLDivElement>(null);
+  const [chartSize, setChartSize] = useState({ width: 320, height: 200 });
+
+  useEffect(() => {
+    const el = chartRef.current;
+    if (!el) return;
+    const ro = new ResizeObserver(([entry]) => {
+      const { width, height } = entry.contentRect;
+      if (width > 0 && height > 0) setChartSize({ width, height });
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  // Error toast: pop in, hold for 1.5s, fade out over 0.5s, then unmount —
+  // it must never linger and block the UI underneath it.
+  useEffect(() => {
+    if (!error) {
+      setErrorVisible(false);
+      return;
+    }
+    setErrorVisible(true);
+    const fadeTimer = setTimeout(() => setErrorVisible(false), 1500);
+    const clearTimer = setTimeout(() => setError(null), 2000);
+    return () => {
+      clearTimeout(fadeTimer);
+      clearTimeout(clearTimer);
+    };
+  }, [error]);
+
+  // ── Global "Recent" feed: every settled bet, from every player ─────
+  const addRecentEntries = useCallback((entries: RecentEntry[]) => {
+    if (entries.length === 0) return;
+    setRecentFeed((prev) => {
+      const seen = new Set(prev.map((e) => e.id));
+      const fresh = entries.filter((e) => !seen.has(e.id));
+      if (fresh.length === 0) return prev;
+      return [...fresh, ...prev].slice(0, 20);
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!publicClient) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const latest = await publicClient.getBlockNumber();
+        const fromBlock = latest > 20_000n ? latest - 20_000n : 0n;
+        const logs = await publicClient.getContractEvents({
+          address: addresses.crashGame,
+          abi: crashGameAbi,
+          eventName: "BetSettled",
+          fromBlock,
+          toBlock: latest,
+        });
+        if (cancelled) return;
+        addRecentEntries(logsToEntries(logs).reverse());
+      } catch {
+        // Best-effort history seed; the live watcher below keeps it going either way.
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [publicClient, addRecentEntries]);
+
+  useWatchContractEvent({
+    address: addresses.crashGame,
+    abi: crashGameAbi,
+    eventName: "BetSettled",
+    onLogs: (logs) => addRecentEntries(logsToEntries(logs)),
+  });
 
   // ── On-chain reads (client-side, direct RPC) ───────────────
   const { data: balance, refetch: refetchBalance } = useReadContract({
@@ -146,14 +241,6 @@ export default function Home() {
     hash: playTxHash,
   });
 
-  // Read via a ref (not a dependency) so changing the multiplier selector
-  // after a round settles can't re-trigger this effect and double-push
-  // the same result into `recent`.
-  const multiplierRef = useRef(multiplier);
-  useEffect(() => {
-    multiplierRef.current = multiplier;
-  }, [multiplier]);
-
   useEffect(() => {
     if (isReceiptError) {
       setError(receiptError?.message || "Transaction failed to confirm");
@@ -210,18 +297,6 @@ export default function Home() {
     setPlaying(false);
     refetchBalance();
     refetchPlays();
-
-    setRecent((prev) => {
-      const win = payout !== "0";
-      const entries: RecentEntry[] = outcomes.length
-        ? outcomes.map((o, i) => ({
-            id: `${betId}-${i}`,
-            multiplier: Number(o) / 100,
-            win,
-          }))
-        : [{ id: betId, multiplier: Number(multiplierRef.current), win }];
-      return [...entries, ...prev].slice(0, 10);
-    });
   }, [playReceipt, isReceiptError, receiptError, refetchBalance, refetchPlays]);
 
   // ── Fire the delegated play via backend ────────────────────
@@ -292,6 +367,14 @@ export default function Home() {
     }
   }, [balance]);
 
+  const incrementAmount = useCallback(() => {
+    setAmount((a) => {
+      const current = Number(a || "0");
+      const step = current < 1 ? 0.1 : 1;
+      return String(Math.round((current + step) * 100) / 100);
+    });
+  }, []);
+
   // Below 1, step by 0.1 instead of 1 so the amount doesn't jump straight to 0.
   const decrementAmount = useCallback(() => {
     setAmount((a) => {
@@ -299,6 +382,24 @@ export default function Home() {
       const step = current <= 1 ? 0.1 : 1;
       const next = Math.round((current - step) * 100) / 100;
       return String(Math.max(0.01, next));
+    });
+  }, []);
+
+  const incrementMultiplier = useCallback(() => {
+    setMultiplier((m) => {
+      const current = Number(m || "1");
+      const step = current < 10 ? 0.1 : 1;
+      return String(Math.min(100, Math.round((current + step) * 100) / 100));
+    });
+  }, []);
+
+  // Multiplier must stay above 1.00x (exclusive lower bound on-chain).
+  const decrementMultiplier = useCallback(() => {
+    setMultiplier((m) => {
+      const current = Number(m || "1");
+      const step = current <= 10 ? 0.1 : 1;
+      const next = Math.round((current - step) * 100) / 100;
+      return String(Math.max(1.01, next));
     });
   }, []);
 
@@ -330,7 +431,7 @@ export default function Home() {
     const target = outcomeMultiplier;
     setTickValue(1);
     const start = performance.now();
-    const duration = 1200;
+    const duration = 2200;
     let raf = 0;
     const loop = () => {
       const t = Math.min(1, (performance.now() - start) / duration);
@@ -349,12 +450,12 @@ export default function Home() {
   // only ramps up during the reveal, as the counter climbs toward the
   // outcome (it should feel intense only from ~20x onward).
   const starIntensity =
-    phase === "revealed" ? Math.min(1, Math.max(0.05, (tickValue - 1) / 49)) : 0.05;
+    phase === "revealed" ? Math.min(1, Math.max(0.15, (tickValue - 1) / 49)) : 0.15;
   const starMode = phase === "revealed" ? (win ? "win" : "loss") : "idle";
 
-  // Axis target: idle/waiting window is 1x–5x. The reveal zooms the axis
+  // Axis target: idle/waiting window is 1x–2x. The reveal zooms the axis
   // toward the outcome while the curve itself never changes shape.
-  const axisTarget = phase === "revealed" ? Math.max(5, tickValue * 1.15) : 5;
+  const axisTarget = phase === "revealed" ? Math.max(2, tickValue * 1.15) : 2;
 
   useEffect(() => {
     let raf = 0;
@@ -372,32 +473,38 @@ export default function Home() {
   const axisTicks = [0, 0.25, 0.5, 0.75, 1].map((f) => 1 + (axisMax - 1) * f);
 
   return (
-    <main className="relative z-10 mx-auto flex min-h-screen w-full max-w-md flex-col gap-4 p-4 text-[var(--foreground)]">
+    <main className="relative z-10 mx-auto flex h-dvh w-full max-w-[424px] flex-col gap-3 overflow-hidden p-4 text-[var(--foreground)]">
+      {/* Shared gold gradient, referenced by icon strokes via url(#goldIconGrad) */}
+      <svg width="0" height="0" className="absolute">
+        <defs>
+          <linearGradient id="goldIconGrad" x1="20%" y1="0%" x2="80%" y2="100%">
+            <stop offset="0%" style={{ stopColor: "var(--gold-light)" }} />
+            <stop offset="100%" style={{ stopColor: "var(--gold-dark)" }} />
+          </linearGradient>
+        </defs>
+      </svg>
+
       {/* Header */}
-      <header className="flex items-center justify-between gap-2">
+      <header className="flex shrink-0 items-center justify-between gap-2">
         <div className="relative">
           <button
             onClick={() => setTokenMenuOpen((v) => !v)}
-            className="flex h-8 items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--panel)] px-2.5 text-xs font-medium leading-none"
+            className="card-gold-border flex h-8 items-center gap-1.5 rounded-full px-2.5 text-xs font-medium leading-none"
           >
-            <span className="flex h-4 w-4 items-center justify-center rounded-full bg-[var(--accent-gold)] text-[8px] font-bold text-black">
-              $
-            </span>
+            <CircleDollarSign className="h-4 w-4" stroke="url(#goldIconGrad)" strokeWidth={2} />
             <span>USDSC</span>
             <span className="text-[var(--muted)]">{fmt(balance as bigint)}</span>
-            <Chevron className="h-3 w-3 text-[var(--muted)]" />
+            <ChevronDown className="h-3 w-3 text-[var(--muted)]" />
           </button>
 
           {tokenMenuOpen && (
-            <div className="absolute left-0 top-full z-10 mt-2 w-48 rounded-xl border border-[var(--border)] bg-[var(--panel)] p-1.5 shadow-xl">
+            <div className="card-gold-border absolute left-0 top-full z-10 mt-2 w-48 rounded-xl p-1.5 shadow-xl">
               <button
                 onClick={() => setTokenMenuOpen(false)}
                 className="flex w-full items-center justify-between rounded-lg bg-[var(--panel-soft)] px-3 py-2 text-left text-sm font-medium"
               >
                 <span className="flex items-center gap-2">
-                  <span className="flex h-4 w-4 items-center justify-center rounded-full bg-[var(--accent-gold)] text-[8px] font-bold text-black">
-                    $
-                  </span>
+                  <CircleDollarSign className="h-4 w-4" stroke="url(#goldIconGrad)" strokeWidth={2} />
                   USDSC
                 </span>
                 <span className="text-[var(--accent-gold)]">●</span>
@@ -418,10 +525,10 @@ export default function Home() {
           {isConnected ? (
             <button
               onClick={() => setWalletMenuOpen((v) => !v)}
-              className="flex h-8 items-center gap-1.5 rounded-full border border-[var(--accent-gold)]/40 bg-[var(--panel)] px-2.5 text-xs font-medium leading-none text-[var(--accent-gold)]"
+              className="card-gold-border flex h-8 items-center gap-1.5 rounded-full px-2.5 text-xs font-medium leading-none text-[var(--accent-gold)]"
             >
-              <span>{shortAddress}</span>
-              <Chevron className="h-3 w-3" />
+              <span className="text-white">{shortAddress}</span>
+              <ChevronDown className="h-3 w-3" />
             </button>
           ) : (
             <button
@@ -434,7 +541,7 @@ export default function Home() {
           )}
 
           {walletMenuOpen && isConnected && (
-            <div className="absolute right-0 top-full z-10 mt-2 w-56 rounded-xl border border-[var(--border)] bg-[var(--panel)] p-2 shadow-xl">
+            <div className="card-gold-border absolute right-0 top-full z-10 mt-2 w-56 rounded-xl p-2 shadow-xl">
               <div className="px-2 py-1 text-xs text-[var(--muted)]">
                 Allowance: {allowance !== undefined && (allowance as bigint) > maxUint256 / 2n ? "∞" : fmt(allowance as bigint)}
                 {" · "}
@@ -471,94 +578,130 @@ export default function Home() {
         </div>
       </header>
 
-      {/* Recent */}
-      {recent.length > 0 && (
-        <div className="flex items-center gap-2 overflow-x-auto pb-1">
-          <span className="shrink-0 text-[10px] font-semibold tracking-wide text-[var(--muted)]">
-            RECENT
-          </span>
-          {recent.map((r) => (
-            <span
-              key={r.id}
-              className={`shrink-0 rounded-md px-2 py-1 text-xs font-semibold ${
-                r.win
-                  ? "bg-[var(--accent-green)]/15 text-[var(--accent-green)]"
-                  : "bg-[var(--panel-soft)] text-[var(--muted)]"
-              }`}
-            >
+      {/* Recent — permanent, real-time feed of every player's settled bets */}
+      <div className="flex shrink-0 items-center gap-2 overflow-hidden">
+        <span className="shrink-0 text-[10px] font-semibold tracking-wide text-[var(--muted)]">
+          RECENT
+        </span>
+        {recentFeed.slice(0, 8).map((r) => (
+          <span
+            key={r.id}
+            className="shrink-0 rounded-md border border-[var(--border-gold)] bg-black px-2 py-1 text-xs font-bold"
+          >
+            <span className={r.multiplier >= 2 ? "text-[var(--accent-green)]" : "text-gold-metal"}>
               {r.multiplier.toFixed(2)}x
             </span>
-          ))}
-        </div>
-      )}
+          </span>
+        ))}
+      </div>
 
       {/* Chart */}
-      <div className="relative h-72 overflow-hidden rounded-2xl border border-[var(--border-gold)] bg-[var(--panel)]">
+      <div ref={chartRef} className="card-gold-border relative min-h-0 flex-1 overflow-hidden rounded-2xl">
         <Starfield intensity={starIntensity} mode={starMode} />
-        <svg viewBox="0 0 320 200" className="absolute inset-0 h-full w-full">
+        <svg
+          viewBox={`0 0 ${chartSize.width} ${chartSize.height}`}
+          className="absolute inset-0 h-full w-full"
+        >
           <defs>
             <filter id="neonGlow" x="-50%" y="-50%" width="200%" height="200%">
               <feGaussianBlur stdDeviation="4.5" result="blur" />
             </filter>
           </defs>
-          {axisTicks.map((v, i) => (
-            <g key={i}>
-              <line
-                x1={36}
-                y1={184 - i * 42}
-                x2={310}
-                y2={184 - i * 42}
-                stroke="rgba(255,255,255,0.08)"
-                strokeDasharray="3 4"
-              />
-              <text x={4} y={188 - i * 42} fontSize="10" fontWeight={600} fill="var(--muted)">
-                {v.toFixed(1)}x
-              </text>
-            </g>
-          ))}
-          <path
-            d={CURVE_PATH}
-            fill="none"
-            stroke="var(--chart-line)"
-            strokeWidth="6"
-            strokeLinecap="round"
-            strokeDasharray={1000}
-            style={{
-              opacity: showCurve ? 0.5 : 0,
-              strokeDashoffset: showCurve ? 0 : 1000,
-              transition: "stroke-dashoffset 1.1s ease-out, opacity 0.4s ease-out",
-            }}
-            filter="url(#neonGlow)"
-          />
-          <path
-            d={CURVE_PATH}
-            fill="none"
-            stroke="var(--chart-line)"
-            strokeWidth="2.5"
-            strokeLinecap="round"
-            strokeDasharray={1000}
-            style={{
-              strokeDashoffset: showCurve ? 0 : 1000,
-              transition: "stroke-dashoffset 1.1s ease-out",
-            }}
-          />
-          <circle
-            cx={CURVE_END.x}
-            cy={CURVE_END.y}
-            r={7}
-            fill="var(--chart-line)"
-            opacity={showCurve ? 0.35 : 0}
-            style={{ transition: "opacity 0.4s ease-out 0.9s" }}
-            filter="url(#neonGlow)"
-          />
-          <circle
-            cx={CURVE_END.x}
-            cy={CURVE_END.y}
-            r={4}
-            fill="var(--chart-line)"
-            opacity={showCurve ? 1 : 0}
-            style={{ transition: "opacity 0.4s ease-out 0.9s" }}
-          />
+          {axisTicks.map((v, i) => {
+            const y = chartSize.height * (0.92 - i * 0.21);
+            return (
+              <g key={i}>
+                <line
+                  x1={chartSize.width * 0.155}
+                  y1={y}
+                  x2={chartSize.width * 0.96875}
+                  y2={y}
+                  stroke="rgba(255,255,255,0.08)"
+                  strokeDasharray="3 4"
+                />
+                <text
+                  x={chartSize.width * 0.035}
+                  y={y + chartSize.height * 0.02}
+                  fontSize={Math.max(8, chartSize.height * 0.04)}
+                  fontWeight={600}
+                  fill="var(--muted)"
+                >
+                  {v.toFixed(1)}x
+                </text>
+              </g>
+            );
+          })}
+          {(() => {
+            const { width: w, height: h } = chartSize;
+            // The end point tracks the real value (live tick while
+            // revealing, then the settled outcome) on the *current* axis
+            // scale, so the curve never visually overshoots or undershoots
+            // what actually happened.
+            const endValue = phase === "revealed" ? tickValue : 1;
+            const startFrac = { x: CURVE_START_X_FRAC, y: 0.92 };
+            const endFrac = { x: CURVE_END_X_FRAC, y: valueToYFrac(endValue, axisMax) };
+            // Flat for longer, then a sharp rise near the end — exponential feel.
+            const c1Frac = {
+              x: startFrac.x + (endFrac.x - startFrac.x) * 0.6,
+              y: startFrac.y,
+            };
+            const c2Frac = {
+              x: startFrac.x + (endFrac.x - startFrac.x) * 0.85,
+              y: endFrac.y + (startFrac.y - endFrac.y) * 0.3,
+            };
+            const p0 = { x: startFrac.x * w, y: startFrac.y * h };
+            const c1 = { x: c1Frac.x * w, y: c1Frac.y * h };
+            const c2 = { x: c2Frac.x * w, y: c2Frac.y * h };
+            const end = { x: endFrac.x * w, y: endFrac.y * h };
+            const curvePath = `M${p0.x},${p0.y} C${c1.x},${c1.y} ${c2.x},${c2.y} ${end.x},${end.y}`;
+            return (
+              <>
+                <path
+                  d={curvePath}
+                  fill="none"
+                  stroke="var(--chart-line)"
+                  strokeWidth="6"
+                  strokeLinecap="round"
+                  strokeDasharray={3000}
+                  style={{
+                    opacity: showCurve ? 0.5 : 0,
+                    strokeDashoffset: showCurve ? 0 : 3000,
+                    transition: "stroke-dashoffset 2.2s ease-out, opacity 0.4s ease-out",
+                  }}
+                  filter="url(#neonGlow)"
+                />
+                <path
+                  d={curvePath}
+                  fill="none"
+                  stroke="var(--chart-line)"
+                  strokeWidth="2.5"
+                  strokeLinecap="round"
+                  strokeDasharray={3000}
+                  style={{
+                    strokeDashoffset: showCurve ? 0 : 3000,
+                    transition: "stroke-dashoffset 2.2s ease-out",
+                  }}
+                />
+                <circle
+                  cx={end.x}
+                  cy={end.y}
+                  r={9}
+                  fill="var(--chart-line)"
+                  opacity={showCurve ? 0.35 : 0}
+                  style={{ transition: "opacity 0.4s ease-out 1.8s" }}
+                  filter="url(#neonGlow)"
+                />
+                <circle
+                  cx={end.x}
+                  cy={end.y}
+                  r={4}
+                  fill="var(--chart-line)"
+                  opacity={showCurve ? 1 : 0}
+                  style={{ transition: "opacity 0.4s ease-out 1.8s" }}
+                />
+              </>
+            );
+          })()}
         </svg>
 
         {phase === "waiting" && (
@@ -571,13 +714,13 @@ export default function Home() {
 
         {phase === "revealed" && (
           <div className="absolute inset-0 flex flex-col items-center justify-center gap-1">
-            <span className={`text-4xl font-extrabold text-white ${glowClass}`}>
+            <span className={`text-6xl font-extrabold text-white ${glowClass}`}>
               {displayMultiplier.toFixed(2)}x
             </span>
             {win !== null && (
               <>
                 <span
-                  className={`text-sm font-bold ${
+                  className={`text-2xl font-bold ${
                     win ? "text-[var(--accent-green)]" : "text-[var(--accent-red)]"
                   }`}
                 >
@@ -595,24 +738,28 @@ export default function Home() {
       </div>
 
       {/* Bet controls */}
-      <div className="grid grid-cols-2 gap-3">
-        <div className="rounded-2xl border border-[var(--border-gold)] bg-[var(--panel)] p-3">
+      <div className="grid shrink-0 grid-cols-2 gap-3">
+        <div className="card-gold-border rounded-2xl p-3">
           <p className="text-gold-metal mb-2 text-[10px] font-bold tracking-wide">
             BET AMOUNT
           </p>
-          <div className="mb-2 flex h-12 items-center justify-between rounded-xl border border-[var(--border)] bg-[var(--panel-soft)] px-3">
-            <span className="flex items-center gap-1 text-base font-semibold">
-              <span className="text-[var(--accent-gold)]">$</span>
+          <div className="mb-2 flex h-auto p-2 items-center justify-between rounded-xl border border-[var(--border-gold)] bg-[var(--input-bg)] pl-3 pr-2">
+            <span className="flex items-center gap-1.5 text-base font-semibold">
+              <CircleDollarSign className="h-5 w-5" stroke="url(#goldIconGrad)" strokeWidth={2} />
               {amount}
             </span>
-            <div className="flex flex-col gap-0.5 text-[var(--muted)]">
+            <div className="flex flex-col gap-1">
               <button
-                onClick={() => setAmount((a) => String(Number(a || "0") + 1))}
+                onClick={incrementAmount}
+                className="bg-select-gradient flex h-4 w-6 items-center justify-center rounded-[4px] border border-[var(--border-gold)]"
               >
-                <Chevron className="h-3 w-3 rotate-180" />
+                <ChevronUp className="h-3 w-3 text-white" strokeWidth={3} />
               </button>
-              <button onClick={decrementAmount}>
-                <Chevron className="h-3 w-3" />
+              <button
+                onClick={decrementAmount}
+                className="bg-select-gradient flex h-4 w-6 items-center justify-center rounded-[4px] border border-[var(--border-gold)]"
+              >
+                <ChevronDown className="h-3 w-3 text-white" strokeWidth={3} />
               </button>
             </div>
           </div>
@@ -622,29 +769,44 @@ export default function Home() {
                 key={v}
                 onClick={() => setAmount(v)}
                 className={`rounded-lg border px-2 py-1.5 text-xs font-medium ${
-                  amount === v
-                    ? "border-[var(--accent-gold)] bg-[var(--accent-gold)]/10 text-[var(--accent-gold)]"
-                    : "border-[var(--border)] bg-[var(--panel-soft)] text-[var(--foreground)]"
+                  amount === v ? CHIP_SELECTED : CHIP_UNSELECTED
                 }`}
               >
-                {v}
+                <span className={amount === v ? "" : "text-gold-metal"}>{v}</span>
               </button>
             ))}
             <button
               onClick={setMax}
-              className="rounded-lg border border-[var(--border)] bg-[var(--panel-soft)] px-2 py-1.5 text-xs font-medium text-[var(--foreground)]"
+              className={`rounded-lg border px-2 py-1.5 text-xs font-medium ${CHIP_UNSELECTED}`}
             >
-              MAX
+              <span className="text-gold-metal">MAX</span>
             </button>
           </div>
         </div>
 
-        <div className="rounded-2xl border border-[var(--border-gold)] bg-[var(--panel)] p-3">
+        <div className="card-gold-border rounded-2xl p-3">
           <p className="text-gold-metal mb-2 text-[10px] font-bold tracking-wide">
             MULTIPLIER
           </p>
-          <div className="mb-2 flex h-12 items-center justify-center rounded-xl border border-[var(--border)] bg-[var(--panel-soft)] px-3 text-base font-semibold">
-            {Number(multiplier).toFixed(2)}x
+          <div className="mb-2 flex h-auto p-2 items-center justify-between rounded-xl border border-[var(--border-gold)] bg-[var(--input-bg)] pl-3 pr-2">
+            <span className="flex items-center gap-1.5 text-base font-semibold">
+              <Rocket className="h-5 w-5" stroke="url(#goldIconGrad)" strokeWidth={2} />
+              {formatMultiplier(Number(multiplier))}x
+            </span>
+            <div className="flex flex-col gap-1">
+              <button
+                onClick={incrementMultiplier}
+                className="bg-select-gradient flex h-4 w-6 items-center justify-center rounded-[4px] border border-[var(--border-gold)]"
+              >
+                <ChevronUp className="h-3 w-3 text-white" strokeWidth={3} />
+              </button>
+              <button
+                onClick={decrementMultiplier}
+                className="bg-select-gradient flex h-4 w-6 items-center justify-center rounded-[4px] border border-[var(--border-gold)]"
+              >
+                <ChevronDown className="h-3 w-3 text-white" strokeWidth={3} />
+              </button>
+            </div>
           </div>
           <div className="grid grid-cols-3 gap-1.5">
             {MULTIPLIER_PRESETS.map((v) => (
@@ -652,12 +814,12 @@ export default function Home() {
                 key={v}
                 onClick={() => setMultiplier(String(v))}
                 className={`rounded-lg border px-2 py-1.5 text-xs font-medium ${
-                  Number(multiplier) === v
-                    ? "border-[var(--accent-gold)] bg-[var(--accent-gold)]/10 text-[var(--accent-gold)]"
-                    : "border-[var(--border)] bg-[var(--panel-soft)] text-[var(--foreground)]"
+                  Number(multiplier) === v ? CHIP_SELECTED : CHIP_UNSELECTED
                 }`}
               >
-                {v.toFixed(2)}x
+                <span className={Number(multiplier) === v ? "" : "text-gold-metal"}>
+                  {formatMultiplier(v)}x
+                </span>
               </button>
             ))}
           </div>
@@ -668,18 +830,24 @@ export default function Home() {
       <button
         onClick={play}
         disabled={!isConnected || playing}
-        className="btn-launch flex w-full items-center justify-center rounded-2xl py-4 text-lg font-bold tracking-wide"
+        className="launch-btn shrink-0 min-w-[100%] border-4 border-[#39ff14] shadow-[0_0_10px_2px_rgba(57,255,20,0.55)]"
       >
-        <span className="text-gold-metal">{playing ? "LAUNCHING…" : "LAUNCH"}</span>
+        <div className="launch-content">
+          <Rocket className="launch-icon" strokeWidth={1.85} />
+          <span className="launch-text">{playing ? "LAUNCHING…" : "LAUNCH"}</span>
+        </div>
       </button>
 
       {error && (
-        <p className="text-center text-sm text-[var(--accent-red)]">{error}</p>
-      )}
-      {playing && playTxHash && (
-        <p className="text-center text-xs text-[var(--muted)]">
-          Confirming {playTxHash.slice(0, 10)}…
-        </p>
+        <div
+          className={`pointer-events-none fixed inset-x-0 top-4 z-50 flex justify-center px-4 transition-opacity duration-500 ${
+            errorVisible ? "opacity-100" : "opacity-0"
+          }`}
+        >
+          <div className="max-w-[380px] rounded-xl border border-[var(--accent-red)]/40 bg-[var(--panel)] px-4 py-2 text-center text-sm text-[var(--accent-red)] shadow-lg">
+            {error}
+          </div>
+        </div>
       )}
 
       {showAuthModal && (

@@ -6,25 +6,35 @@
   --panel: #0d0d0d;
   --panel-soft: #161616;
   --panel-soft-2: #1a1a1a;
+  --input-bg: #061309;
   --border: rgba(255, 255, 255, 0.08);
-  --border-gold: rgba(212, 175, 90, 0.2);
+  --border-gold: rgba(249, 239, 151, 0.35);
   --muted: #a1a1aa;
   --muted-2: #71717a;
 
-  --gold-light: #debc6e;
-  --gold-dark: #8c6825;
+  --gold-light: #f9ef97;
+  --gold-dark: #ac7b20;
   --accent-gold: #d4a017;
   --chart-line: #d4a017;
 
-  --accent-green: #4ade80;
+  --green-light: #78fc69;
+  --green-dark: #42dd3f;
+  --select-green-light: #2c8a1d;
+  --select-green-dark: #0f4f0b;
+  --accent-green: #78fc69;
   --accent-red: #f87171;
 }
 
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --font-sans: var(--font-saira);
+}
+
+html,
+body {
+  height: 100%;
+  overflow: hidden;
 }
 
 body {
@@ -35,18 +45,32 @@ body {
 
 /* Metallic gold text, e.g. "BET AMOUNT" / "MULTIPLIER" labels */
 .text-gold-metal {
-  background: linear-gradient(180deg, var(--gold-light), var(--gold-dark));
+  background: linear-gradient(160deg, var(--gold-light), var(--gold-dark));
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
 }
 
-/* Premium backlit button: gradient border via padding-box/border-box + dual glow */
+/* Gold gradient border for the three main panels (chart / bet amount / multiplier) */
+.card-gold-border {
+  border: 1px solid transparent;
+  background:
+    linear-gradient(var(--panel), var(--panel)) padding-box,
+    linear-gradient(160deg, var(--gold-light), var(--gold-dark)) border-box;
+}
+
+/* Selected preset chip / stepper button fill */
+.bg-select-gradient {
+  background: linear-gradient(180deg, var(--select-green-light), var(--select-green-dark));
+}
+
+/* Smaller backlit CTA buttons elsewhere (e.g. the auth modal) — the main
+   LAUNCH button below uses the bigger .launch-btn treatment instead. */
 .btn-launch {
   border: 2px solid transparent;
   background:
-    linear-gradient(180deg, var(--panel-soft-2), var(--panel)) padding-box,
-    linear-gradient(135deg, var(--gold-light), var(--gold-dark)) border-box;
+    linear-gradient(180deg, #3abc24, #00400e, #012b0a, #001c07, #001d05) padding-box,
+    linear-gradient(160deg, var(--gold-light), var(--gold-dark)) border-box;
   box-shadow:
     0 0 25px rgba(212, 160, 23, 0.35),
     0 0 4px rgba(212, 160, 23, 0.25),
@@ -65,12 +89,67 @@ body {
   opacity: 0.5;
 }
 
+/* Main LAUNCH button: brushed-metal green plate background. The neon green
+   border/glow is applied via Tailwind utilities directly in the JSX. */
+.launch-btn {
+  position: relative;
+  width: 100%;
+  border-radius: 24px;
+  background:
+    radial-gradient(ellipse at 50% -8%, rgba(133, 255, 93, 0.4) 0%, rgba(45, 211, 56, 0.2) 25%, transparent 54%),
+    radial-gradient(ellipse at 50% 105%, rgba(60, 255, 54, 0.18) 0%, transparent 52%),
+    repeating-linear-gradient(45deg, rgba(255, 255, 255, 0.026) 0 1px, transparent 1px 8px),
+    repeating-linear-gradient(-45deg, rgba(255, 255, 255, 0.018) 0 1px, transparent 1px 9px),
+    linear-gradient(180deg, #0a4716 0%, #03280b 44%, #011605 100%);
+}
+
+.launch-btn:disabled {
+  opacity: 0.5;
+}
+
+.launch-content {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 24px;
+  padding: 22px 0;
+}
+
+.launch-icon {
+  width: 34px;
+  height: 34px;
+  color: #f6c64a;
+  filter:
+    drop-shadow(0 0 2px rgba(255, 225, 83, 0.7))
+    drop-shadow(0 1px 0 rgba(83, 45, 5, 0.95))
+    drop-shadow(0 3px 3px rgba(0, 0, 0, 0.82))
+    drop-shadow(0 5px 8px rgba(0, 0, 0, 0.92));
+}
+
+.launch-text {
+  font-size: 40px;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: 2px;
+  color: transparent;
+  background: linear-gradient(180deg, #fff3a0 0%, #f4cf55 34%, #d99f33 58%, #9f5a18 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-stroke: 0.45px rgba(255, 239, 142, 0.68);
+  text-shadow:
+    0 0 2px rgba(255, 225, 83, 0.7),
+    0 1px 0 rgba(83, 45, 5, 0.95),
+    0 3px 3px rgba(0, 0, 0, 0.82),
+    0 5px 8px rgba(0, 0, 0, 0.92);
+}
+
 /* Glow text-shadow for the big multiplier readout */
 .glow-gold {
   text-shadow: 0 0 50px rgba(212, 160, 23, 0.5), 0 0 12px rgba(212, 160, 23, 0.6);
 }
 .glow-green {
-  text-shadow: 0 0 50px rgba(74, 222, 128, 0.55), 0 0 12px rgba(74, 222, 128, 0.65);
+  text-shadow: 0 0 50px rgba(120, 252, 105, 0.55), 0 0 12px rgba(120, 252, 105, 0.65);
 }
 .glow-red {
   text-shadow: 0 0 50px rgba(248, 113, 113, 0.55), 0 0 12px rgba(248, 113, 113, 0.65);
