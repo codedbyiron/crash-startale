@@ -1,0 +1,22 @@
+{
+  "frame": {
+    "version": "1",
+    "name": "Crashh",
+    "tagline": "Pick a multiplier, beat the crash",
+    "subtitle": "On-chain Crash on Soneium",
+    "iconUrl": "https://crash.example.com/icon.webp",
+    "homeUrl": "https://crash.example.com",
+    "splashImageUrl": "https://crash.example.com/splash.png",
+    "splashBackgroundColor": "#0c0c0f",
+    "heroImageUrl": "https://crash.example.com/hero.webp",
+    "primaryCategory": "games",
+    "featuredBannerImageUrl": "https://crash.example.com/banner.webp",
+    "projectWebsite": "https://crash.example.com"
+  },
+  "startale": {
+    "screenCompatibility": {
+      "desktop": true,
+      "landscapeOnly": true
+    }
+  }
+}

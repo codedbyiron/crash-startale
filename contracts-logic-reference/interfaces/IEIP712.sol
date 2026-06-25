@@ -1,0 +1,7 @@
+// SPDX-License-Identifier: MIT
+// @dev v0.1 beta
+pragma solidity ^0.8.0;
+
+interface IEIP712 {
+    function DOMAIN_SEPARATOR() external view returns (bytes32);
+}
