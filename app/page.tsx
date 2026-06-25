@@ -69,7 +69,11 @@ const CHIP_UNSELECTED = "border-[var(--border-gold)] bg-[var(--panel-soft)]";
 
 // Every settled bet from every player, used to feed the permanent "Recent" strip.
 function logsToEntries(
-  logs: readonly { transactionHash: Hex | null; logIndex: number; args: unknown }[],
+  logs: readonly {
+    transactionHash: Hex | null;
+    logIndex: number | null;
+    args?: unknown;
+  }[],
 ): RecentEntry[] {
   return logs.flatMap((log) => {
     const { outcomes } = (log.args ?? {}) as { outcomes?: readonly bigint[] };

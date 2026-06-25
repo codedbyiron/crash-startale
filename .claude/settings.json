@@ -4,7 +4,8 @@
       "WebFetch(domain:docs.startale.com)",
       "Bash(node -e ' *)",
       "Bash(pnpm add *)",
-      "Bash(grep -n \"Launch \\\\*/\\\\|launch-btn\\\\|launch-content\\\\|launch-icon\\\\|launch-text\\\\|btn-launch\" app/page.tsx)"
+      "Bash(grep -n \"Launch \\\\*/\\\\|launch-btn\\\\|launch-content\\\\|launch-icon\\\\|launch-text\\\\|btn-launch\" app/page.tsx)",
+      "Bash(pnpm run *)"
     ]
   }
 }
