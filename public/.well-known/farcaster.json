@@ -4,16 +4,17 @@
     "name": "Crashh",
     "tagline": "Pick a multiplier, beat the crash",
     "subtitle": "On-chain Crash on Soneium",
-    "iconUrl": "https://crash-virid.vercel.app/icon.webp",
+    "iconUrl": "https://crash-virid.vercel.app/manifestimages/icon.webp",
     "homeUrl": "https://crash-virid.vercel.app",
-    "splashImageUrl": "https://crash-virid.vercel.app/splash.png",
+    "splashImageUrl": "https://crash-virid.vercel.app/manifestimages/splash.webp",
     "splashBackgroundColor": "#0c0c0f",
-    "heroImageUrl": "https://crash-virid.vercel.app/hero.webp",
+    "heroImageUrl": "https://crash-virid.vercel.app/manifestimages/hero.webp",
     "primaryCategory": "games",
-    "featuredBannerImageUrl": "https://crash-virid.vercel.app/banner.webp",
+    "featuredBannerImageUrl": "https://crash-virid.vercel.app/manifestimages/hero.webp",
     "projectWebsite": "https://crash-virid.vercel.app"
   },
   "startale": {
+    "manifestVersion": "2.3",
     "screenCompatibility": {
       "desktop": true,
       "landscapeOnly": true

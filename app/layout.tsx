@@ -14,14 +14,14 @@ const appUrl = process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000";
 // https://app.startale.com/developers/embed
 const miniappEmbed = {
   version: "1",
-  imageUrl: `${appUrl}/preview.png`,
+  imageUrl: `${appUrl}/manifestimages/hero.webp`,
   button: {
     title: "Play Crash",
     action: {
       type: "launch_frame",
       name: "Crash",
       url: appUrl,
-      splashImageUrl: `${appUrl}/splash.png`,
+      splashImageUrl: `${appUrl}/manifestimages/splash.webp`,
       splashBackgroundColor: "#0c0c0f",
     },
   },
