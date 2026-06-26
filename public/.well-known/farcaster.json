@@ -1,23 +1,28 @@
 {
   "frame": {
     "version": "1",
-    "name": "Crashh",
-    "tagline": "Pick a multiplier, beat the crash",
-    "subtitle": "On-chain Crash on Soneium",
+    "name": "Crash",
+    "tagline": "Don't Crash, Cash Out, Win 100x",
     "iconUrl": "https://crash-virid.vercel.app/manifestimages/icon.webp",
     "homeUrl": "https://crash-virid.vercel.app",
     "splashImageUrl": "https://crash-virid.vercel.app/manifestimages/splash.webp",
     "splashBackgroundColor": "#0c0c0f",
     "heroImageUrl": "https://crash-virid.vercel.app/manifestimages/hero.webp",
-    "primaryCategory": "games",
+    "primaryCategory": "Games",
     "featuredBannerImageUrl": "https://crash-virid.vercel.app/manifestimages/hero.webp",
     "projectWebsite": "https://crash-virid.vercel.app"
   },
   "startale": {
     "manifestVersion": "2.3",
+    "featuredBannerImageUrl": "https://crash-virid.vercel.app/manifestimages/banner.webp",
     "screenCompatibility": {
       "desktop": true,
       "landscapeOnly": true
+    },
+    "socialLinks": {
+      "twitter": "https://x.com/BirdGamesWLD",
+      "telegram": "https://t.me/BirdGamesWLD"
+      
     }
   }
 }
