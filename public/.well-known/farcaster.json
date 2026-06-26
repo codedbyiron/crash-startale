@@ -8,7 +8,7 @@
     "splashImageUrl": "https://crash-virid.vercel.app/manifestimages/splash.webp",
     "splashBackgroundColor": "#0c0c0f",
     "heroImageUrl": "https://crash-virid.vercel.app/manifestimages/hero.webp",
-    "primaryCategory": "Games",
+    "primaryCategory": "games",
     "featuredBannerImageUrl": "https://crash-virid.vercel.app/manifestimages/hero.webp",
     "projectWebsite": "https://crash-virid.vercel.app"
   },

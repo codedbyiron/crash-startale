@@ -221,13 +221,20 @@ export default function Home() {
   }, [isPlayerTxConfirmed, refetchBalance, refetchAllowance, refetchPlays]);
 
   const approve = useCallback(() => {
+    let approveAmount: bigint;
+    try {
+      approveAmount = parseUnits(amount, TOKEN_DECIMALS) * 10n;
+    } catch {
+      setError("Invalid amount");
+      return;
+    }
     writeContract({
       address: addresses.token,
       abi: erc20Abi,
       functionName: "approve",
-      args: [addresses.gameRouter, maxUint256],
+      args: [addresses.gameRouter, approveAmount],
     });
-  }, [writeContract]);
+  }, [writeContract, amount]);
 
   const authorize100 = useCallback(() => {
     writeContract({
