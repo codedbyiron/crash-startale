@@ -8,13 +8,12 @@
     "splashImageUrl": "https://crash-virid.vercel.app/manifestimages/splash.webp",
     "splashBackgroundColor": "#0c0c0f",
     "heroImageUrl": "https://crash-virid.vercel.app/manifestimages/hero.webp",
-    "primaryCategory": "games",
-    "featuredBannerImageUrl": "https://crash-virid.vercel.app/manifestimages/hero.webp",
-    "projectWebsite": "https://crash-virid.vercel.app"
+    "primaryCategory": "games"
   },
   "startale": {
     "manifestVersion": "2.3",
     "featuredBannerImageUrl": "https://crash-virid.vercel.app/manifestimages/banner.webp",
+    "projectWebsite": "https://crash-virid.vercel.app",
     "screenCompatibility": {
       "desktop": true,
       "landscapeOnly": true
@@ -22,7 +21,6 @@
     "socialLinks": {
       "twitter": "https://x.com/BirdGamesWLD",
       "telegram": "https://t.me/BirdGamesWLD"
-      
     }
   }
 }
